@@ -1,0 +1,41 @@
+{
+  "name": "ukid-ai-companion",
+  "displayName": "Ukid AI Companion",
+  "description": "Ask Ukid AI about your editor selection or a coding question.",
+  "version": "0.1.0",
+  "publisher": "ukid-ai",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:ukidAi.ask",
+    "onCommand:ukidAi.askSelection"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "ukidAi.ask",
+        "title": "Ukid AI: Ask a Question"
+      },
+      {
+        "command": "ukidAi.askSelection",
+        "title": "Ukid AI: Ask About Selection"
+      }
+    ],
+    "configuration": {
+      "title": "Ukid AI",
+      "properties": {
+        "ukidAi.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:5002",
+          "description": "Base URL of your Ukid AI server."
+        }
+      }
+    }
+  },
+  "main": "./extension.js"
+}
