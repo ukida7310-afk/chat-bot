@@ -173,6 +173,12 @@ Live session; signed-in accounts do not use message credits. The browser asks
 for microphone permission when a session starts, and camera sharing remains
 off unless selected.
 
+Settings can choose a default mode for new chats, whether earlier messages are
+sent as context, a Gemini voice for Live and generated speech, and a browser
+voice and speed for read-aloud replies. Browser notifications are optional,
+require browser permission, and only appear for completed or failed requests
+while the page is hidden.
+
 ## Docker Compose
 
 With Docker installed and the required values set in `.env`, build and start:

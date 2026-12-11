@@ -1839,6 +1839,7 @@ body[data-theme] .send-btn:hover:not(:disabled) {
           <button class="settings-tab" type="button" data-settings-tab="appearance">Appearance</button>
           <button class="settings-tab" type="button" data-settings-tab="response">Response</button>
           <button class="settings-tab" type="button" data-settings-tab="voice">Voice</button>
+          <button class="settings-tab" type="button" data-settings-tab="notifications">Notifications</button>
           <button class="settings-tab" type="button" data-settings-tab="quiz">Quiz</button>
           <button class="settings-tab" type="button" data-settings-tab="integrations">Integrations</button>
           <button class="settings-tab" type="button" data-settings-tab="advanced">Advanced</button>
@@ -1846,11 +1847,13 @@ body[data-theme] .send-btn:hover:not(:disabled) {
         <div class="settings-content">
           <section class="settings-panel active" data-settings-panel="general">
             <div class="settings-panel-heading"><b>General</b><small>Chat behavior and navigation</small></div>
+            <label class="setting-field" for="defaultModeSetting">Default mode for new chats<select id="defaultModeSetting"><option value="chat">Chat</option><option value="explain">Explain</option><option value="study">Study</option><option value="write">Writing</option><option value="code">Coding</option><option value="research">Research</option><option value="quiz">Quiz</option></select></label>
             <label class="setting-row"><span><b>Temporary / incognito chat</b><small>Do not save this chat in the browser or app database.</small></span><input id="temporaryChatSetting" type="checkbox"></label>
             <label class="setting-field" for="sendShortcutSetting">Send shortcut<select id="sendShortcutSetting"><option value="enter">Enter to send; Shift+Enter for newline</option><option value="ctrl-enter">Ctrl+Enter to send; Enter for newline</option></select></label>
           </section>
           <section class="settings-panel" data-settings-panel="privacy">
             <div class="settings-panel-heading"><b>Privacy &amp; history</b><small>Control local and provider history</small></div>
+            <label class="setting-row"><span><b>Use earlier messages as AI context</b><small>Turn off to send only your current message, not earlier chat turns.</small></span><input id="shareChatHistorySetting" type="checkbox"></label>
             <label class="setting-row"><span><b>Continue chat with saved context</b><small>Allow the AI service to retain new interaction history.</small></span><input id="statefulConversationSetting" type="checkbox"></label>
             <label class="setting-row"><span><b>Encrypt saved browser history</b><small>AES-GCM encryption for the local chat archive.</small></span><input id="encryptedHistorySetting" type="checkbox"></label>
             <button class="setting-danger" id="deleteAllHistoryButton" type="button">Delete all chat history</button>
@@ -1880,8 +1883,15 @@ body[data-theme] .send-btn:hover:not(:disabled) {
           <section class="settings-panel" data-settings-panel="voice">
             <div class="settings-panel-heading"><b>Voice &amp; motion</b><small>Live listening and spoken replies</small></div>
             <label class="setting-row"><span><b>Hands-free Live voice</b><small>Start listening when Live opens.</small></span><input id="handsFreeSetting" type="checkbox"></label>
-            <label class="setting-row"><span><b>Read replies aloud</b><small>Use the browser's built-in speech voice.</small></span><input id="ttsSetting" type="checkbox"></label>
+            <label class="setting-row"><span><b>Read replies aloud</b><small>Speak replies using a voice available in your browser.</small></span><input id="ttsSetting" type="checkbox"></label>
+            <label class="setting-field" for="speechVoiceSetting">Read-aloud voice<select id="speechVoiceSetting"><option value="">System default</option></select></label>
+            <button class="secondary-action" id="previewSpeechVoiceButton" type="button">Preview read-aloud voice</button>
+            <label class="setting-field" for="geminiVoiceSetting">Live and generated speech voice<select id="geminiVoiceSetting"><option value="Kore">Kore</option><option value="Puck">Puck</option><option value="Charon">Charon</option><option value="Fenrir">Fenrir</option><option value="Aoede">Aoede</option></select></label>
             <label class="setting-field" for="speechRateSetting">Voice playback speed<select id="speechRateSetting"><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option></select></label>
+          </section>
+          <section class="settings-panel" data-settings-panel="notifications">
+            <div class="settings-panel-heading"><b>Notifications</b><small>Optional browser notifications while Ukid AI is in the background</small></div>
+            <label class="setting-row"><span><b>Notify when a reply finishes</b><small>Show a notification when a response completes or fails while this tab is hidden.</small></span><input id="notificationsSetting" type="checkbox"></label>
           </section>
           <section class="settings-panel" data-settings-panel="quiz">
             <div class="settings-panel-heading"><b>Quiz defaults</b><small>Applied whenever you generate a quiz</small></div>

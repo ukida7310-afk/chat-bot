@@ -10,7 +10,7 @@ import urllib.parse
 import zipfile
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app
 
@@ -667,7 +667,12 @@ class AdvancedToolTests(unittest.TestCase):
         self.assertNotIn('id="customInstructionsInput"', html)
         self.assertNotIn('id="responseStyleInput"', html)
         self.assertIn('id="tonePresetSetting"', html)
+        self.assertIn('id="defaultModeSetting"', html)
         self.assertIn('id="temporaryChatSetting"', html)
+        self.assertIn('id="shareChatHistorySetting"', html)
+        self.assertIn('id="speechVoiceSetting"', html)
+        self.assertIn('id="geminiVoiceSetting"', html)
+        self.assertIn('id="notificationsSetting"', html)
         self.assertIn('id="userMemorySetting"', html)
         self.assertIn('id="saveUserMemoryButton"', html)
         self.assertIn('data-mode="code_review"', html)
@@ -1494,6 +1499,61 @@ class AdvancedToolTests(unittest.TestCase):
         self.assertIn("not configured", response.json["error"])
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
+    def test_live_token_uses_selected_voice(self):
+        response = self.http.post("/api/live-token", json={"voice": "Puck"})
+
+        self.assertEqual(response.status_code, 200)
+        config = self.client.auth_tokens.calls[-1]["config"][
+            "live_connect_constraints"
+        ]["config"]
+        self.assertEqual(
+            config["speech_config"]["voice_config"]
+            ["prebuilt_voice_config"]["voice_name"],
+            "Puck"
+        )
+        self.assertEqual(
+            response.json["config"]["speechConfig"]["voiceConfig"]
+            ["prebuiltVoiceConfig"]["voiceName"],
+            "Puck"
+        )
+
+    def test_speech_generation_uses_selected_voice(self):
+        response_data = SimpleNamespace(candidates=[SimpleNamespace(
+            content=SimpleNamespace(parts=[SimpleNamespace(
+                text=None,
+                inline_data=SimpleNamespace(
+                    data=b"test-audio",
+                    mime_type="audio/mpeg"
+                )
+            )]),
+            grounding_metadata=None
+        )])
+        model_client = SimpleNamespace(
+            generate_content=Mock(return_value=response_data)
+        )
+        with patch.object(
+            app,
+            "gemini_client",
+            SimpleNamespace(models=model_client)
+        ):
+            response = self.post_tool("speech", voice="Aoede")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            model_client.generate_content.call_args.kwargs["config"]
+            .speech_config.voice_config.prebuilt_voice_config.voice_name,
+            "Aoede"
+        )
+
+    def test_live_token_rejects_unsupported_voice(self):
+        response = self.http.post(
+            "/api/live-token",
+            json={"voice": "Not a voice"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.auth_tokens.calls, [])
 
     def test_readiness_checks_database_and_provider_without_exposing_keys(self):
         private_value = "test-only-private-key"

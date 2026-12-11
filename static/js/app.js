@@ -4,8 +4,10 @@ const ENCRYPTED_HISTORY_ENABLED_KEY = "ukid-encrypted-history-enabled";
 const ENCRYPTED_HISTORY_DATA_KEY = "ukid-encrypted-history-data";
 const HISTORY_KEY_DATABASE = "ukid-history-encryption";
 const MODE_STORAGE_KEY = "ukid-chat-mode";
+const DEFAULT_MODE_STORAGE_KEY = "ukid-default-chat-mode";
 const HANDSFREE_STORAGE_KEY = "ukid-handsfree";
 const STATEFUL_CHAT_STORAGE_KEY = "ukid-stateful-chat";
+const SHARE_CHAT_HISTORY_STORAGE_KEY = "ukid-share-chat-history";
 const STYLE_EXAMPLES_STORAGE_KEY = "ukid-style-examples";
 const TERMINOLOGY_GLOSSARY_STORAGE_KEY = "ukid-terminology-glossary";
 const RESPONSE_LENGTH_STORAGE_KEY = "ukid-response-length";
@@ -23,8 +25,11 @@ const DENSITY_STORAGE_KEY = "ukid-bubble-density";
 const TYPING_ANIMATION_STORAGE_KEY = "ukid-typing-animation";
 const AUTO_SCROLL_STORAGE_KEY = "ukid-auto-scroll";
 const SPEECH_RATE_STORAGE_KEY = "ukid-speech-rate";
+const SPEECH_VOICE_STORAGE_KEY = "ukid-speech-voice";
+const GEMINI_VOICE_STORAGE_KEY = "ukid-gemini-voice";
 const SEND_SHORTCUT_STORAGE_KEY = "ukid-send-shortcut";
 const SHOW_PROGRESS_STORAGE_KEY = "ukid-show-progress";
+const NOTIFICATIONS_STORAGE_KEY = "ukid-notifications";
 const QUIZ_COUNT_STORAGE_KEY = "ukid-quiz-question-count";
 const QUIZ_CATEGORY_STORAGE_KEY = "ukid-quiz-category";
 const QUIZ_DIFFICULTY_STORAGE_KEY = "ukid-quiz-difficulty";
@@ -91,7 +96,8 @@ const attachmentMimeTypes = {
 
 let conversations = [];
 let activeConversationId = localStorage.getItem("ukid-active-chat");
-let selectedMode = localStorage.getItem(MODE_STORAGE_KEY) || "chat";
+let selectedMode = localStorage.getItem(MODE_STORAGE_KEY) ||
+    localStorage.getItem(DEFAULT_MODE_STORAGE_KEY) || "chat";
 let encryptedHistoryEnabled =
     localStorage.getItem(ENCRYPTED_HISTORY_ENABLED_KEY) !== "false";
 let historyEncryptionKey = null;
@@ -1846,6 +1852,20 @@ function showToast(message) {
     toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
 }
 
+function notifyWhenHidden(title, body) {
+    if (
+        document.visibilityState !== "hidden" ||
+        localStorage.getItem(NOTIFICATIONS_STORAGE_KEY) !== "true" ||
+        !("Notification" in window) ||
+        Notification.permission !== "granted"
+    ) return;
+    try {
+        new Notification(title, { body, tag: "ukid-ai-response" });
+    } catch (error) {
+        console.warn("Could not display a browser notification.", error);
+    }
+}
+
 async function apiFetch(url, options = {}) {
     const headers = new Headers(options.headers || {});
     if (firebaseAuthUser) {
@@ -2922,6 +2942,11 @@ function speakMessage(text) {
     const utterance = new SpeechSynthesisUtterance(markdownToPlainText(text));
     const speed = Number(localStorage.getItem(SPEECH_RATE_STORAGE_KEY) || "1");
     utterance.rate = [0.8, 1, 1.2, 1.5].includes(speed) ? speed : 1;
+    const savedVoice = localStorage.getItem(SPEECH_VOICE_STORAGE_KEY);
+    const selectedVoice = window.speechSynthesis.getVoices().find(voice =>
+        (voice.voiceURI || `${voice.name}|${voice.lang}`) === savedVoice
+    );
+    if (selectedVoice) utterance.voice = selectedVoice;
     activeSpeechUtterance = utterance;
     $("stopReadingButton").hidden = false;
     const clearActiveUtterance = () => {
@@ -2932,6 +2957,37 @@ function speakMessage(text) {
     utterance.onend = clearActiveUtterance;
     utterance.onerror = clearActiveUtterance;
     window.speechSynthesis.speak(utterance);
+}
+
+function populateSpeechVoices() {
+    const select = $("speechVoiceSetting");
+    const selectedVoice = localStorage.getItem(SPEECH_VOICE_STORAGE_KEY) || "";
+    const voices = "speechSynthesis" in window
+        ? window.speechSynthesis.getVoices()
+        : [];
+    select.replaceChildren(new Option("System default", ""));
+    const seenVoices = new Set();
+    voices.forEach(voice => {
+        const value = voice.voiceURI || `${voice.name}|${voice.lang}`;
+        if (seenVoices.has(value)) return;
+        seenVoices.add(value);
+        const option = new Option(`${voice.name} (${voice.lang})`, value);
+        select.appendChild(option);
+    });
+    select.value = seenVoices.has(selectedVoice) ? selectedVoice : "";
+    if (selectedVoice && !seenVoices.has(selectedVoice)) {
+        localStorage.removeItem(SPEECH_VOICE_STORAGE_KEY);
+    }
+}
+
+function syncPrivacySettings() {
+    const shareHistory = $("shareChatHistorySetting").checked;
+    const statefulSetting = $("statefulConversationSetting");
+    statefulSetting.disabled = !shareHistory;
+    if (!shareHistory && statefulSetting.checked) {
+        statefulSetting.checked = false;
+        saveLocalSetting(STATEFUL_CHAT_STORAGE_KEY, "false");
+    }
 }
 
 function stopReadingAloud() {
@@ -3207,6 +3263,7 @@ function resizeInput() {
 
 function newChat() {
     activeConversationId = null;
+    setMode($("defaultModeSetting").value || "chat");
     cancelEditMessage();
     pendingAttachments = [];
     renderAttachments();
@@ -3855,10 +3912,15 @@ async function sendMessage() {
         pendingAttachments.map(({ preview, ...file }) => file);
     const displayText = message || "Please analyze the attached file.";
     let conversation = activeConversation();
+    const shareHistory = typeof requestContext?.share_history === "boolean"
+        ? requestContext.share_history
+        : $("shareChatHistorySetting").checked;
     const requestOptions = {
         mode: requestMode,
         schema: jsonSchema,
-        stateful: encryptedHistoryEnabled
+        share_history: shareHistory,
+        voice: requestContext?.voice || $("geminiVoiceSetting").value,
+        stateful: encryptedHistoryEnabled || !shareHistory
             ? false
             : typeof requestContext?.stateful === "boolean"
                 ? requestContext.stateful
@@ -3980,10 +4042,12 @@ async function sendMessage() {
     const mode = ["code", "code_review", "debug", "test_plan"].includes(requestMode)
         ? "coding"
         : "general";
-    const history = conversation.messages.slice(0, -1).map(item => ({
-        role: item.role === "assistant" ? "ai" : item.role,
-        text: item.text || ""
-    }));
+    const history = requestOptions.share_history
+        ? conversation.messages.slice(0, -1).map(item => ({
+            role: item.role === "assistant" ? "ai" : item.role,
+            text: item.text || ""
+        }))
+        : [];
     const useGeneratedFeature = generatedFeatureModes.has(requestMode);
     let responseSources = [];
     let responseUsage = null;
@@ -4008,7 +4072,7 @@ async function sendMessage() {
                 schema: jsonSchema,
                 stateful: requestOptions.stateful,
                 encrypted_history: requestOptions.encrypted_history,
-                reset_stateful: resetStateful,
+                reset_stateful: resetStateful || !requestOptions.share_history,
                 temporary: requestOptions.temporary,
                 task_mode: requestMode,
                 ...requestOptions.preferences,
@@ -4016,6 +4080,9 @@ async function sendMessage() {
                     quiz_count: requestOptions.quiz_count,
                     quiz_category: requestOptions.quiz_category,
                     quiz_difficulty: requestOptions.quiz_difficulty
+                } : {}),
+                ...(requestMode === "speech" ? {
+                    voice: requestOptions.voice
                 } : {}),
                 ...(requestMode === "presentation" ? {
                     slide_count: requestOptions.presentation_slide_count,
@@ -4154,6 +4221,7 @@ async function sendMessage() {
         conversation.updated = Date.now();
         saveConversations();
         renderHistory();
+        notifyWhenHidden("Ukid AI", "Your response is ready.");
         if (
             $("ttsSetting").checked &&
             activeConversationId === conversation.id
@@ -4197,6 +4265,7 @@ async function sendMessage() {
             saveConversations();
             renderHistory();
             showToast(error.message || "The request failed. Please try again.");
+            notifyWhenHidden("Ukid AI", "Your request could not be completed.");
             console.error("Chat request failed.", error);
         }
     } finally {
@@ -4503,7 +4572,11 @@ async function startLiveSession() {
         );
         await audioContext.resume();
 
-        const tokenResponse = await apiFetch("/api/live-token", { method: "POST" });
+        const tokenResponse = await apiFetch("/api/live-token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ voice: $("geminiVoiceSetting").value })
+        });
         const tokenResult = await tokenResponse.json();
         if (!tokenResponse.ok) {
             throw new Error(tokenResult.error || "Could not create a Live API token.");
@@ -4676,6 +4749,7 @@ async function initialize() {
     }
 
     const preferenceDefaults = [
+        ["defaultModeSetting", DEFAULT_MODE_STORAGE_KEY, "chat", ["chat", "explain", "study", "write", "code", "research", "quiz"]],
         ["tonePresetSetting", TONE_PRESET_STORAGE_KEY, "professional", ["professional", "conversational", "concise"]],
         ["responseLengthSetting", RESPONSE_LENGTH_STORAGE_KEY, "standard", ["short", "standard", "detailed"]],
         ["modelPreferenceSetting", MODEL_PREFERENCE_STORAGE_KEY, "advanced", ["auto", "fast", "advanced"]],
@@ -4686,6 +4760,8 @@ async function initialize() {
         ["fontSizeSetting", FONT_SIZE_STORAGE_KEY, "medium", ["small", "medium", "large"]],
         ["bubbleDensitySetting", DENSITY_STORAGE_KEY, "spacious", ["compact", "spacious"]],
         ["speechRateSetting", SPEECH_RATE_STORAGE_KEY, "1", ["0.8", "1", "1.2", "1.5"]],
+        ["geminiVoiceSetting", GEMINI_VOICE_STORAGE_KEY, "Kore", ["Kore", "Puck", "Charon", "Fenrir", "Aoede"]],
+        ["speechVoiceSetting", SPEECH_VOICE_STORAGE_KEY, "", [""]],
         ["sendShortcutSetting", SEND_SHORTCUT_STORAGE_KEY, "enter", ["enter", "ctrl-enter"]],
         ["readingLevelSetting", READING_LEVEL_STORAGE_KEY, "match", ["match", "plain", "middle", "technical"]]
     ];
@@ -4704,8 +4780,21 @@ async function initialize() {
     applyComfortSettings();
     $("handsFreeSetting").checked =
         localStorage.getItem(HANDSFREE_STORAGE_KEY) === "true";
+    $("shareChatHistorySetting").checked =
+        localStorage.getItem(SHARE_CHAT_HISTORY_STORAGE_KEY) !== "false";
     $("statefulConversationSetting").checked =
         localStorage.getItem(STATEFUL_CHAT_STORAGE_KEY) === "true";
+    syncPrivacySettings();
+    populateSpeechVoices();
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.addEventListener(
+            "voiceschanged",
+            populateSpeechVoices
+        );
+    } else {
+        $("speechVoiceSetting").disabled = true;
+        $("previewSpeechVoiceButton").disabled = true;
+    }
     $("fewShotExamplesInput").value =
         localStorage.getItem(STYLE_EXAMPLES_STORAGE_KEY) || "";
     $("terminologyGlossaryInput").value =
@@ -4725,6 +4814,10 @@ async function initialize() {
     $("approachSummarySetting").checked =
         localStorage.getItem("ukid-approach-summary") === "true";
     $("ttsSetting").checked = localStorage.getItem("ukid-tts") === "true";
+    $("notificationsSetting").checked =
+        localStorage.getItem(NOTIFICATIONS_STORAGE_KEY) === "true" &&
+        "Notification" in window &&
+        Notification.permission === "granted";
     const savedQuizCount = localStorage.getItem(QUIZ_COUNT_STORAGE_KEY);
     $("quizQuestionCount").value =
         ["3", "5", "10"].includes(savedQuizCount) ? savedQuizCount : "5";
@@ -4988,6 +5081,7 @@ async function initialize() {
         }
     });
     for (const [id, key] of [
+        ["defaultModeSetting", DEFAULT_MODE_STORAGE_KEY],
         ["fewShotExamplesInput", STYLE_EXAMPLES_STORAGE_KEY],
         ["terminologyGlossaryInput", TERMINOLOGY_GLOSSARY_STORAGE_KEY],
         ["tonePresetSetting", TONE_PRESET_STORAGE_KEY],
@@ -5001,6 +5095,8 @@ async function initialize() {
         ["fontSizeSetting", FONT_SIZE_STORAGE_KEY],
         ["bubbleDensitySetting", DENSITY_STORAGE_KEY],
         ["speechRateSetting", SPEECH_RATE_STORAGE_KEY],
+        ["speechVoiceSetting", SPEECH_VOICE_STORAGE_KEY],
+        ["geminiVoiceSetting", GEMINI_VOICE_STORAGE_KEY],
         ["sendShortcutSetting", SEND_SHORTCUT_STORAGE_KEY]
     ]) {
         $(id).addEventListener("change", event => {
@@ -5009,10 +5105,12 @@ async function initialize() {
             if (id === "themeSetting") applyTheme(event.target.value);
             if (id === "fontSizeSetting") applyComfortSettings();
             if (id === "bubbleDensitySetting") applyComfortSettings();
+            if (id === "speechVoiceSetting") stopReadingAloud();
         });
     }
     for (const [id, key] of [
         ["handsFreeSetting", HANDSFREE_STORAGE_KEY],
+        ["shareChatHistorySetting", SHARE_CHAT_HISTORY_STORAGE_KEY],
         ["statefulConversationSetting", STATEFUL_CHAT_STORAGE_KEY],
         ["temporaryChatSetting", TEMPORARY_CHAT_STORAGE_KEY],
         ["highContrastSetting", CONTRAST_STORAGE_KEY],
@@ -5034,8 +5132,42 @@ async function initialize() {
             if (id === "ttsSetting" && !event.target.checked) {
                 stopReadingAloud();
             }
+            if (id === "shareChatHistorySetting") syncPrivacySettings();
         });
     }
+    $("previewSpeechVoiceButton").addEventListener("click", () => {
+        speakMessage("Hello! This is a preview of your selected read-aloud voice.");
+    });
+    $("notificationsSetting").addEventListener("change", async event => {
+        const setting = event.target;
+        if (!setting.checked) {
+            saveLocalSetting(NOTIFICATIONS_STORAGE_KEY, "false");
+            return;
+        }
+        if (!("Notification" in window)) {
+            setting.checked = false;
+            showToast("Browser notifications are not supported here.");
+            return;
+        }
+        try {
+            const permission = Notification.permission === "granted"
+                ? "granted"
+                : await Notification.requestPermission();
+            setting.checked = permission === "granted";
+            saveLocalSetting(
+                NOTIFICATIONS_STORAGE_KEY,
+                String(setting.checked)
+            );
+            if (!setting.checked) {
+                showToast("Allow notifications in your browser to enable them.");
+            }
+        } catch (error) {
+            setting.checked = false;
+            saveLocalSetting(NOTIFICATIONS_STORAGE_KEY, "false");
+            console.error("Could not request notification permission.", error);
+            showToast("Could not enable browser notifications.");
+        }
+    });
     $("quizQuestionCount").addEventListener("change", event => {
         saveLocalSetting(QUIZ_COUNT_STORAGE_KEY, event.target.value);
     });

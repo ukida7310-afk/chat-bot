@@ -481,6 +481,9 @@ GEMINI_SPEECH_MODEL = os.environ.get(
     "gemini-3.8-flash-tts"
 )
 GEMINI_FLASHCARD_MODEL = "gemini-3.5-flash-lite"
+GEMINI_PREBUILT_VOICES = frozenset({
+    "Kore", "Puck", "Charon", "Fenrir", "Aoede"
+})
 GEMINI_VIDEO_MODEL = os.environ.get(
     "GEMINI_VIDEO_MODEL",
     "gemini-omni-1.2-flash"
@@ -3187,7 +3190,10 @@ def generate_ai_content():
 
         elif feature == "speech":
             voice_name = data.get("voice", "Kore")
-            if voice_name not in {"Kore", "Puck", "Charon", "Fenrir", "Aoede"}:
+            if (
+                not isinstance(voice_name, str)
+                or voice_name not in GEMINI_PREBUILT_VOICES
+            ):
                 return jsonify({"error": "Unsupported speech voice."}), 400
             config = types.GenerateContentConfig(
                 system_instruction=system_instruction,
@@ -3698,6 +3704,15 @@ def create_live_token():
     if not gemini_client:
         return jsonify({"error": "Gemini API key is not configured."}), 503
 
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "A valid JSON request is required."}), 400
+    voice_name = data.get("voice", "Kore")
+    if not isinstance(voice_name, str) or voice_name not in GEMINI_PREBUILT_VOICES:
+        return jsonify({"error": "Unsupported Live voice."}), 400
+
     now = datetime.now(timezone.utc)
     live_config = {
         "response_modalities": ["AUDIO"],
@@ -3705,7 +3720,7 @@ def create_live_token():
         "output_audio_transcription": {},
         "speech_config": {
             "voice_config": {
-                "prebuilt_voice_config": {"voice_name": "Kore"}
+                "prebuilt_voice_config": {"voice_name": voice_name}
             }
         },
         "system_instruction": (
@@ -3721,7 +3736,7 @@ def create_live_token():
         "outputAudioTranscription": {},
         "speechConfig": {
             "voiceConfig": {
-                "prebuiltVoiceConfig": {"voiceName": "Kore"}
+                "prebuiltVoiceConfig": {"voiceName": voice_name}
             }
         },
         "systemInstruction": {
