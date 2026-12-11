@@ -783,6 +783,96 @@ class AdvancedToolTests(unittest.TestCase):
         self.assertIn("Readable prose", ebook)
         self.assertNotIn("ignored script", ebook)
 
+    def test_attachment_reader_accepts_utf8_text_without_a_known_extension(self):
+        content = app.extract_attachment_text(
+            "notes",
+            "Plain text content".encode("utf-8"),
+            "text/plain"
+        )
+
+        self.assertEqual(content, "Plain text content")
+
+    def test_chat_sends_legacy_office_files_to_gemini_as_documents(self):
+        for extension, mime_type in (
+            (".doc", "application/msword"),
+            (".xls", "application/vnd.ms-excel"),
+            (".ppt", "application/vnd.ms-powerpoint")
+        ):
+            with self.subTest(extension=extension):
+                response = self.http.post("/chat", json={
+                    "message": "Summarize this file",
+                    "conversation_id": "legacy-office-test",
+                    "history": [],
+                    "temporary": True,
+                    "attachments": [{
+                        "name": f"report{extension}",
+                        "mime_type": "application/octet-stream",
+                        "data": base64.b64encode(
+                            b"legacy office test data"
+                        ).decode("ascii")
+                    }]
+                }, buffered=True)
+
+                self.assertEqual(response.status_code, 200)
+                contents = self.client.interactions.calls[-1]["input"][0]["content"]
+                document = next(
+                    item for item in contents if item["type"] == "document"
+                )
+                self.assertEqual(document["mime_type"], mime_type)
+
+    def test_research_tool_sends_legacy_office_as_a_document(self):
+        attachment = {
+            "name": "report.doc",
+            "mime_type": "application/octet-stream",
+            "data": base64.b64encode(b"legacy office test data").decode("ascii")
+        }
+
+        response = self.post_tool("research", attachments=[attachment])
+
+        self.assertEqual(response.status_code, 200)
+        document = self.client.interactions.calls[-1]["input"][-1]
+        self.assertEqual(document["type"], "document")
+        self.assertEqual(document["mime_type"], "application/msword")
+
+    def test_chat_accepts_heif_images_and_additional_media_extensions(self):
+        for name, mime_type, expected_type in (
+            ("photo.heic", "image/heic", "image"),
+            ("recording.aif", "audio/aiff", "audio"),
+            ("clip.m4v", "video/mp4", "video")
+        ):
+            with self.subTest(name=name):
+                response = self.http.post("/chat", json={
+                    "message": "Analyze this media",
+                    "conversation_id": "expanded-media-test",
+                    "history": [],
+                    "temporary": True,
+                    "attachments": [{
+                        "name": name,
+                        "mime_type": mime_type,
+                        "data": base64.b64encode(b"media test data").decode("ascii")
+                    }]
+                }, buffered=True)
+
+                self.assertEqual(response.status_code, 200)
+                media = self.client.interactions.calls[-1]["input"][0]["content"][-1]
+                self.assertEqual(media["type"], expected_type)
+
+    def test_chat_rejects_unsupported_binary_attachments(self):
+        response = self.http.post("/chat", json={
+            "message": "Analyze this file",
+            "conversation_id": "unsupported-binary-test",
+            "history": [],
+            "temporary": True,
+            "attachments": [{
+                "name": "program.exe",
+                "mime_type": "application/octet-stream",
+                "data": base64.b64encode(b"unsupported binary").decode("ascii")
+            }]
+        }, buffered=True)
+
+        self.assertEqual(response.status_code, 415)
+        self.assertEqual(self.client.interactions.calls, [])
+
     def test_research_tool_accepts_pdf_document_context(self):
         attachment = {
             "name": "brief.pdf",

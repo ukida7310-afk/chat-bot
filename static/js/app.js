@@ -48,7 +48,12 @@ const supportedImageTypes = new Set([
     "image/jpeg",
     "image/png",
     "image/webp",
-    "image/gif"
+    "image/gif",
+    "image/heic",
+    "image/heif"
+]);
+const previewableImageTypes = new Set([
+    "image/jpeg", "image/png", "image/webp", "image/gif"
 ]);
 const supportedAudioTypes = new Set([
     "audio/mpeg", "audio/mp3", "audio/wav", "audio/aiff",
@@ -59,16 +64,25 @@ const supportedVideoTypes = new Set([
     "video/x-flv", "video/webm", "video/x-ms-wmv", "video/3gpp"
 ]);
 const supportedTextExtensions = new Set([
-    ".docx", ".pptx", ".xlsx", ".odt", ".odp", ".ods", ".epub", ".rtf",
-    ".ipynb", ".txt", ".md", ".rst", ".tex", ".py", ".pyi", ".js", ".jsx",
-    ".ts", ".tsx", ".html", ".htm", ".css", ".scss", ".json", ".jsonl",
-    ".ndjson", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
-    ".properties", ".csv", ".tsv", ".log", ".sql", ".sh", ".bash", ".zsh",
-    ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".java", ".kt", ".kts",
-    ".scala", ".c", ".h", ".hpp", ".cpp", ".cc", ".go", ".rs", ".php",
-    ".rb", ".r", ".m", ".swift", ".lua", ".pl", ".ex", ".exs", ".clj",
-    ".cljs", ".dart", ".vue", ".svelte", ".graphql", ".gql", ".proto",
-    ".tf", ".hcl", ".gradle", ".diff", ".patch", ".mk", ".cmake"
+    ".doc", ".docx", ".dotx", ".ppt", ".pptx", ".xls", ".xlsx", ".odt",
+    ".odp", ".ods", ".epub", ".rtf", ".ipynb", ".txt", ".text", ".md", ".mdx",
+    ".rst", ".tex", ".py", ".pyi", ".js", ".jsx", ".mjs", ".cjs", ".ts",
+    ".tsx", ".html", ".htm", ".css", ".scss", ".sass", ".less", ".json",
+    ".jsonc", ".jsonl", ".ndjson", ".xml", ".yaml", ".yml", ".toml", ".ini",
+    ".cfg", ".conf", ".properties", ".csv", ".tsv", ".log", ".sql", ".sh",
+    ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".java",
+    ".kt", ".kts", ".scala", ".c", ".h", ".hpp", ".cpp", ".cc", ".go",
+    ".rs", ".php", ".rb", ".r", ".m", ".swift", ".lua", ".pl", ".ex",
+    ".exs", ".clj", ".cljs", ".dart", ".vue", ".svelte", ".graphql", ".gql",
+    ".proto", ".tf", ".hcl", ".gradle", ".diff", ".patch", ".mk", ".cmake",
+    ".adoc", ".asm", ".s", ".sol", ".jl", ".rmd", ".prisma", ".lock",
+    ".f", ".f90"
+]);
+const supportedTextMimeTypes = new Set([
+    "application/json",
+    "application/xml",
+    "application/javascript",
+    "application/x-yaml"
 ]);
 const attachmentMimeTypes = {
     ".jpg": "image/jpeg",
@@ -76,14 +90,32 @@ const attachmentMimeTypes = {
     ".png": "image/png",
     ".webp": "image/webp",
     ".gif": "image/gif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
     ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
     ".mp3": "audio/mpeg",
+    ".mpga": "audio/mpeg",
     ".wav": "audio/wav",
+    ".wave": "audio/wav",
     ".aiff": "audio/aiff",
+    ".aif": "audio/aiff",
+    ".aifc": "audio/aiff",
     ".aac": "audio/aac",
     ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
     ".flac": "audio/flac",
     ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
     ".mpeg": "video/mpeg",
     ".mpg": "video/mpeg",
     ".mov": "video/quicktime",
@@ -91,7 +123,8 @@ const attachmentMimeTypes = {
     ".flv": "video/x-flv",
     ".webm": "video/webm",
     ".wmv": "video/x-ms-wmv",
-    ".3gp": "video/3gpp"
+    ".3gp": "video/3gpp",
+    ".3gpp": "video/3gpp"
 };
 
 let conversations = [];
@@ -3205,7 +3238,7 @@ async function addAttachmentFiles(files) {
             continue;
         }
         const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-        let mimeType = file.type || attachmentMimeTypes[extension] || "";
+        let mimeType = attachmentMimeTypes[extension] || file.type || "";
         if (mimeType === "application/octet-stream" && attachmentMimeTypes[extension]) {
             mimeType = attachmentMimeTypes[extension];
         } else if (mimeType === "audio/mp3") {
@@ -3215,7 +3248,9 @@ async function addAttachmentFiles(files) {
         const isPdf = mimeType === "application/pdf" || extension === ".pdf";
         const isAudio = supportedAudioTypes.has(mimeType);
         const isVideo = supportedVideoTypes.has(mimeType);
-        const isText = supportedTextExtensions.has(extension);
+        const isText = supportedTextExtensions.has(extension) ||
+            mimeType.startsWith("text/") ||
+            supportedTextMimeTypes.has(mimeType);
         if (!isImage && !isPdf && !isAudio && !isVideo && !isText) {
             showToast(`${file.name}: this file type is not supported.`);
             continue;
@@ -3240,7 +3275,7 @@ async function addAttachmentFiles(files) {
                 mime_type: mimeType || "text/plain",
                 data: dataUrl.split(",")[1],
                 size: file.size,
-                preview: isImage ? dataUrl : ""
+                preview: previewableImageTypes.has(mimeType) ? dataUrl : ""
             });
         } catch (error) {
             showToast(error.message);

@@ -101,9 +101,14 @@ removed automatically, and clearing browser site data removes the local key
 needed to read the archive.
 Research uses Gemini Google Search and URL Context for current, cited sources;
 this retrieves information at request time and does not train or fine-tune the
-underlying model. File analysis supports common PDFs, images, audio/video,
-Office and OpenDocument files, EPUB/RTF, notebooks, text, and source formats.
-Environment and credential files remain blocked.
+underlying model. File analysis supports PDFs; modern and legacy Microsoft
+Office and OpenDocument files; EPUB, RTF, and notebooks; UTF-8 text, structured
+text, and source formats; JPEG, PNG, WebP, GIF, HEIC, and HEIF images; common
+MP3, WAV, AIFF, AAC, OGG, and FLAC audio; and common MP4, MPEG, MOV, AVI, FLV,
+WebM, WMV, and 3GPP video. Gemini processes supported Office files directly, so
+no local Office converter is required. Uploads are limited to five files and
+10 MB total; unsupported binary formats and environment or credential files
+are rejected.
 
 Each successful image generation consumes one of the app's monthly image
 allowances; failed generations release the reservation. Gemini

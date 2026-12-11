@@ -2305,18 +2305,57 @@ def terms():
 
 TEXT_ATTACHMENT_EXTENSIONS = frozenset({
     ".txt", ".md", ".rst", ".tex", ".py", ".pyi", ".js", ".jsx", ".ts",
-    ".tsx", ".html", ".htm", ".css", ".scss", ".json", ".jsonl", ".ndjson",
+    ".tsx", ".mjs", ".cjs", ".mdx", ".html", ".htm", ".css", ".scss",
+    ".sass", ".less", ".json", ".jsonc", ".jsonl", ".ndjson", ".text",
     ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties",
     ".csv", ".tsv", ".log", ".sql", ".sh", ".bash", ".zsh", ".bat", ".cmd",
     ".ps1", ".psm1", ".psd1", ".java", ".kt", ".kts", ".scala", ".c", ".h",
     ".hpp", ".cpp", ".cc", ".go", ".rs", ".php", ".rb", ".r", ".m", ".swift",
     ".lua", ".pl", ".ex", ".exs", ".clj", ".cljs", ".dart", ".vue", ".svelte",
     ".graphql", ".gql", ".proto", ".tf", ".hcl", ".gradle", ".diff", ".patch",
-    ".mk", ".cmake", ".ipynb"
+    ".mk", ".cmake", ".ipynb", ".adoc", ".asm", ".s", ".sol", ".jl",
+    ".rmd", ".prisma", ".lock", ".f", ".f90"
 })
+OFFICE_ATTACHMENT_MIME_TYPES = {
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".odp": "application/vnd.oasis.opendocument.presentation",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".ods": "application/vnd.oasis.opendocument.spreadsheet"
+}
 OFFICE_ATTACHMENT_EXTENSIONS = frozenset({
-    ".docx", ".pptx", ".xlsx", ".odt", ".odp", ".ods", ".epub"
+    *OFFICE_ATTACHMENT_MIME_TYPES, ".epub"
 })
+DOCUMENT_ATTACHMENT_MIME_TYPES = frozenset({
+    "application/pdf",
+    *OFFICE_ATTACHMENT_MIME_TYPES.values()
+})
+IMAGE_ATTACHMENT_MIME_TYPES = frozenset({
+    "image/jpeg", "image/png", "image/webp", "image/gif", "image/heic",
+    "image/heif"
+})
+AUDIO_ATTACHMENT_MIME_TYPES = frozenset({
+    "audio/mpeg", "audio/mp3", "audio/wav", "audio/aiff", "audio/aac",
+    "audio/ogg", "audio/flac"
+})
+VIDEO_ATTACHMENT_MIME_TYPES = frozenset({
+    "video/mp4", "video/mpeg", "video/quicktime", "video/x-msvideo",
+    "video/x-flv", "video/webm", "video/x-ms-wmv", "video/3gpp"
+})
+TEXT_ATTACHMENT_MIME_TYPES = frozenset({
+    "application/json", "application/xml", "application/javascript",
+    "application/x-yaml"
+})
+
+
+def _attachment_mime_type(name, declared_mime_type):
+    extension = os.path.splitext(name)[1].lower()
+    return OFFICE_ATTACHMENT_MIME_TYPES.get(extension, declared_mime_type)
 
 
 class _DocumentTextParser(HTMLParser):
@@ -2482,7 +2521,7 @@ def extract_office_text(name, file_bytes):
     return content
 
 
-def extract_attachment_text(name, file_bytes):
+def extract_attachment_text(name, file_bytes, mime_type=""):
     extension = os.path.splitext(name)[1].lower()
     if extension in OFFICE_ATTACHMENT_EXTENSIONS:
         return extract_office_text(name, file_bytes)
@@ -2528,7 +2567,11 @@ def extract_attachment_text(name, file_bytes):
                 cell_type = cell.get("cell_type", "cell")
                 extracted.append(f"[{cell_type}]\n{source}")
         content = "\n\n".join(extracted)
-    elif extension in TEXT_ATTACHMENT_EXTENSIONS:
+    elif (
+        extension in TEXT_ATTACHMENT_EXTENSIONS
+        or mime_type.startswith("text/")
+        or mime_type in TEXT_ATTACHMENT_MIME_TYPES
+    ):
         try:
             content = file_bytes.decode("utf-8-sig")
         except UnicodeDecodeError as error:
@@ -2926,13 +2969,12 @@ def generate_ai_content():
     image_credit_reservation = None
     received_binary_mime_types = []
     total_bytes = 0
-    allowed_binary_mime_types = {
-        "image/jpeg", "image/png", "image/webp", "image/gif",
-        "application/pdf", "audio/mpeg", "audio/wav", "audio/aiff",
-        "audio/aac", "audio/ogg", "audio/flac", "video/mp4",
-        "video/mpeg", "video/quicktime", "video/x-msvideo",
-        "video/x-flv", "video/webm", "video/x-ms-wmv", "video/3gpp"
-    }
+    allowed_binary_mime_types = (
+        IMAGE_ATTACHMENT_MIME_TYPES
+        | DOCUMENT_ATTACHMENT_MIME_TYPES
+        | AUDIO_ATTACHMENT_MIME_TYPES
+        | VIDEO_ATTACHMENT_MIME_TYPES
+    )
 
     try:
         for attachment in attachments:
@@ -2946,6 +2988,7 @@ def generate_ai_content():
                 name, mime_type, encoded
             )):
                 return jsonify({"error": "Invalid attachment metadata."}), 400
+            mime_type = _attachment_mime_type(name, mime_type)
             if _is_sensitive_attachment(name):
                 return jsonify({
                     "error": "Environment and credential files cannot be opened or analyzed."
@@ -2973,7 +3016,8 @@ def generate_ai_content():
                 ))
                 media_type = (
                     "image" if mime_type.startswith("image/")
-                    else "document" if mime_type == "application/pdf"
+                    else "document"
+                    if mime_type in DOCUMENT_ATTACHMENT_MIME_TYPES
                     else "audio" if mime_type.startswith("audio/")
                     else "video"
                 )
@@ -2982,13 +3026,19 @@ def generate_ai_content():
                     "data": encoded,
                     "mime_type": mime_type
                 })
-            elif extension in (
-                OFFICE_ATTACHMENT_EXTENSIONS
-                | TEXT_ATTACHMENT_EXTENSIONS
-                | {".rtf"}
+            elif (
+                extension in (
+                    OFFICE_ATTACHMENT_EXTENSIONS
+                    | TEXT_ATTACHMENT_EXTENSIONS
+                    | {".rtf"}
+                )
+                or mime_type.startswith("text/")
+                or mime_type in TEXT_ATTACHMENT_MIME_TYPES
             ):
                 prompt += "\n\nAttached file: " + name + "\n"
-                prompt += extract_attachment_text(name, file_bytes)[:100000]
+                prompt += extract_attachment_text(
+                    name, file_bytes, mime_type
+                )[:100000]
             else:
                 return jsonify({
                     "error": f"{name} is not a supported file type."
@@ -4021,33 +4071,6 @@ def chat():
         preferences["model_preference"]
     )
 
-    allowed_images = {
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/gif"
-    }
-
-    allowed_documents = {"application/pdf"}
-    allowed_audio = {
-        "audio/mpeg",
-        "audio/wav",
-        "audio/aiff",
-        "audio/aac",
-        "audio/ogg",
-        "audio/flac"
-    }
-    allowed_video = {
-        "video/mp4",
-        "video/mpeg",
-        "video/quicktime",
-        "video/x-msvideo",
-        "video/x-flv",
-        "video/webm",
-        "video/x-ms-wmv",
-        "video/3gpp"
-    }
-
     attachment_parts = []
     interaction_media_inputs = []
     attachment_texts = []
@@ -4066,6 +4089,7 @@ def chat():
                 name, mime_type, encoded
             )):
                 return jsonify({"error": "Invalid attachment metadata."}), 400
+            mime_type = _attachment_mime_type(name, mime_type)
             if _is_sensitive_attachment(name):
                 return jsonify({
                     "error": "Environment and credential files cannot be opened or analyzed."
@@ -4090,7 +4114,10 @@ def chat():
             extension = os.path.splitext(name)[1].lower()
 
             if mime_type in (
-                allowed_images | allowed_documents | allowed_audio | allowed_video
+                IMAGE_ATTACHMENT_MIME_TYPES
+                | DOCUMENT_ATTACHMENT_MIME_TYPES
+                | AUDIO_ATTACHMENT_MIME_TYPES
+                | VIDEO_ATTACHMENT_MIME_TYPES
             ):
                 attachment_parts.append(
                     types.Part.from_bytes(
@@ -4100,7 +4127,7 @@ def chat():
                 )
                 if mime_type.startswith("image/"):
                     content_type = "image"
-                elif mime_type == "application/pdf":
+                elif mime_type in DOCUMENT_ATTACHMENT_MIME_TYPES:
                     content_type = "document"
                 elif mime_type.startswith("audio/"):
                     content_type = "audio"
@@ -4112,13 +4139,19 @@ def chat():
                     "mime_type": mime_type
                 })
 
-            elif extension in (
-                TEXT_ATTACHMENT_EXTENSIONS
-                | OFFICE_ATTACHMENT_EXTENSIONS
-                | {".rtf"}
+            elif (
+                extension in (
+                    TEXT_ATTACHMENT_EXTENSIONS
+                    | OFFICE_ATTACHMENT_EXTENSIONS
+                    | {".rtf"}
+                )
+                or mime_type.startswith("text/")
+                or mime_type in TEXT_ATTACHMENT_MIME_TYPES
             ):
                 try:
-                    contents = extract_attachment_text(name, file_bytes)
+                    contents = extract_attachment_text(
+                        name, file_bytes, mime_type
+                    )
                 except ValueError as error:
                     return jsonify({
                         "error": f"{name}: {error}"
